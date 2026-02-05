@@ -1,0 +1,12 @@
+[submodule "webapi"]
+	path = webapi
+	url = https://github.com/MILCGroup/WebAPI.git
+[submodule "webui"]
+	path = webui
+	url = https://github.com/MILCGroup/WebUI.git
+[submodule "scale-api"]
+	path = scale-api
+	url = https://github.com/MILCGroup/Scale-API.git
+[submodule "analytics-api"]
+	path = analytics-api
+	url = https://github.com/MILCGroup/Analytics-API.git
