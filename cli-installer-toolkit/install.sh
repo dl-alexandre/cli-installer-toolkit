@@ -422,55 +422,66 @@ install_aws() {
     return
   fi
 
-  # Windows: Extract from MSI installer
+  # Windows: Use AWS CLI Windows installer (MSI)
   if [[ "$os" == "windows" || "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" ]]; then
-    local msi_url
-    msi_url="https://awscli.amazonaws.com/AWSCLIV2.msi"
+    echo "Installing AWS CLI v2 on Windows..."
     
-    local tmpdir msifile
-    tmpdir="$(mktemp -d)"
-    msifile="${tmpdir}/AWSCLIV2.msi"
+    local aws_install_dir
+    aws_install_dir="${HOME}/AppData/Local/Programs/AWSCLI"
+    
+    # Download and run the MSI installer silently
+    local msi_url="https://awscli.amazonaws.com/AWSCLIV2.msi"
+    local tmpdir="$(mktemp -d)"
+    local msifile="${tmpdir}/AWSCLIV2.msi"
+    
     download_to "$msi_url" "$msifile"
     
-    # Extract MSI contents using 7z, or download 7z portable if not available
-    if command -v 7z >/dev/null 2>&1; then
-      7z x "$msifile" -o"${tmpdir}/extracted" -y
-      find "${tmpdir}/extracted" -name "aws.exe" -exec cp {} "${PREFIX}/aws.exe" \;
+    # Install MSI silently using msiexec
+    echo "Running AWS CLI installer..."
+    if command -v msiexec >/dev/null 2>&1; then
+      # Try silent installation
+      if msiexec /i "$msifile" /qn /norestart; then
+        echo "AWS CLI installed successfully"
+      else
+        echo "Warning: Silent installation may have failed. Trying alternative method..."
+        # Extract MSI contents using 7z if available
+        if command -v 7z >/dev/null 2>&1; then
+          7z x "$msifile" -o"${aws_install_dir}" -y
+          # Create wrapper script
+          cat > "${PREFIX}/aws.cmd" << 'EOF'
+@echo off
+"%USERPROFILE%\AppData\Local\Programs\AWSCLI\aws.exe" %*
+EOF
+          chmod +x "${PREFIX}/aws.cmd"
+        else
+          echo "Error: Cannot install AWS CLI. Please install manually from: $msifile"
+          rm -rf "$tmpdir"
+          exit 1
+        fi
+      fi
     else
-      # Download 7z portable for MSI extraction
-      echo "7z not found. Downloading 7z portable..."
-      local seven_zip_url="https://www.7-zip.org/a/7z2408-extra.7z"
-      local seven_zip_file="${tmpdir}/7z.7z"
-      
-      # Download using PowerShell since we might not have curl on Windows
-      if command -v curl >/dev/null 2>&1; then
-        download_to "$seven_zip_url" "$seven_zip_file"
-      else
-        powershell -Command "Invoke-WebRequest -Uri '$seven_zip_url' -OutFile '$seven_zip_file'"
-      fi
-      
-      # Extract 7z using PowerShell (Windows 10+ has built-in tar with 7z support)
-      if command -v tar >/dev/null 2>&1; then
-        tar -xf "$seven_zip_file" -C "$tmpdir"
-      else
-        powershell -Command "Expand-Archive -Path '$seven_zip_file' -DestinationPath '$tmpdir' -Force"
-      fi
-      
-      # Find and use 7z executable
-      local seven_z_exe
-      seven_z_exe="$(find "$tmpdir" -name "7z.exe" | head -n 1)"
-      if [[ -n "$seven_z_exe" ]]; then
-        "$seven_z_exe" x "$msifile" -o"${tmpdir}/extracted" -y
-        find "${tmpdir}/extracted" -name "aws.exe" -exec cp {} "${PREFIX}/aws.exe" \;
-      else
-        echo "Error: Failed to extract 7z portable. Cannot extract MSI."
-        rm -rf "$tmpdir"
-        exit 1
+      echo "Error: msiexec not found. Cannot install AWS CLI on Windows."
+      rm -rf "$tmpdir"
+      exit 1
+    fi
+    
+    # Create symlink/wrapper in PREFIX if aws isn't already on PATH
+    if [[ ! -f "${PREFIX}/aws" && ! -f "${PREFIX}/aws.exe" && ! -f "${PREFIX}/aws.cmd" ]]; then
+      # Check if AWS was installed to standard location
+      if [[ -f "${aws_install_dir}/aws.exe" ]]; then
+        # Create a wrapper script
+        cat > "${PREFIX}/aws.cmd" << EOF
+@echo off
+"${aws_install_dir}\aws.exe" %*
+EOF
+        chmod +x "${PREFIX}/aws.cmd"
+        echo "Created wrapper: ${PREFIX}/aws.cmd"
       fi
     fi
     
     rm -rf "$tmpdir"
-    echo "Installed: ${PREFIX}/aws.exe"
+    echo "AWS CLI v2 installation complete"
+    echo "Note: You may need to restart your shell or run 'refreshenv' to use aws command"
     return
   fi
 }
