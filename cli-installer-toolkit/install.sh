@@ -9,7 +9,7 @@ INTERACTIVE="${INSTALLER_INTERACTIVE:-true}"
 usage() {
   cat <<'EOF'
 Usage:
-   ./install.sh [--prefix PATH] [--non-interactive] [all | gh aws jira gdrv slack npx]...
+   ./install.sh [--prefix PATH] [--non-interactive] [all | gh aws jira gdrv slack npx opencode]...
 
 Examples:
   ./install.sh all
@@ -28,6 +28,7 @@ detect_os() {
   case "$(uname -s)" in
     Darwin) echo "darwin" ;;
     Linux)  echo "linux" ;;
+    MINGW*|MSYS*|CYGWIN*|Windows_NT) echo "windows" ;;
     *) echo "Unsupported OS: $(uname -s)" >&2; exit 1 ;;
   esac
 }
@@ -251,6 +252,82 @@ install_slack() {
   echo "Installed: ${PREFIX}/slack"
 }
 
+install_opencode() {
+  local os="$1" arch="$2"
+  echo "Installing OpenCode Desktop..."
+  
+  local url out tmpdir
+  tmpdir="$(mktemp -d)"
+  
+  if [[ "$os" == "darwin" ]]; then
+    # macOS: Download DMG and mount it
+    if [[ "$arch" == "arm64" ]]; then
+      url="https://github.com/anomalyco/opencode/releases/latest/download/opencode-desktop-darwin-aarch64.dmg"
+    else
+      url="https://github.com/anomalyco/opencode/releases/latest/download/opencode-desktop-darwin-x64.dmg"
+    fi
+    out="${tmpdir}/opencode.dmg"
+    download_to "$url" "$out"
+    
+    # Mount DMG and copy app
+    local mountpoint="${tmpdir}/mount"
+    mkdir -p "$mountpoint"
+    hdiutil attach "$out" -mountpoint "$mountpoint" -nobrowse -quiet
+    
+    # Copy to Applications folder
+    cp -R "${mountpoint}/OpenCode.app" "${HOME}/Applications/"
+    
+    # Unmount
+    hdiutil detach "$mountpoint" -quiet
+    
+    # Create symlink in PREFIX
+    ln -sf "${HOME}/Applications/OpenCode.app/Contents/MacOS/OpenCode" "${PREFIX}/opencode"
+    
+    echo "Installed: ${HOME}/Applications/OpenCode.app"
+    echo "Symlink created: ${PREFIX}/opencode"
+    
+  elif [[ "$os" == "linux" ]]; then
+    # Linux: Download .deb package
+    if [[ "$arch" == "arm64" ]]; then
+      url="https://github.com/anomalyco/opencode/releases/latest/download/opencode-desktop-linux-arm64.deb"
+    else
+      url="https://github.com/anomalyco/opencode/releases/latest/download/opencode-desktop-linux-amd64.deb"
+    fi
+    out="${tmpdir}/opencode.deb"
+    download_to "$url" "$out"
+    
+    # Extract .deb package contents (ar + tar)
+    cd "$tmpdir"
+    ar x "$out" data.tar.xz
+    tar -xf data.tar.xz
+    
+    # Find and copy the opencode binary
+    find "$tmpdir" -type f -name "opencode" -executable | head -1 | xargs -I {} cp {} "${PREFIX}/opencode"
+    chmod +x "${PREFIX}/opencode"
+    
+    echo "Installed: ${PREFIX}/opencode"
+    echo "Note: Desktop integration files were extracted but not installed system-wide."
+    
+  elif [[ "$os" == "windows" ]]; then
+    # Windows: Download installer
+    url="https://github.com/anomalyco/opencode/releases/latest/download/opencode-desktop-windows-x64.exe"
+    out="${tmpdir}/opencode-installer.exe"
+    download_to "$url" "$out"
+    
+    echo "OpenCode Desktop installer downloaded to: $out"
+    echo "Please run the installer manually to complete installation."
+    echo "After installation, opencode will be available in your system PATH."
+    
+    # Keep the installer for manual execution
+    cp "$out" "${PREFIX}/opencode-installer.exe"
+    
+    echo "Installer saved to: ${PREFIX}/opencode-installer.exe"
+  fi
+  
+  rm -rf "$tmpdir"
+  echo "OpenCode Desktop installation complete."
+}
+
 install_npx() {
   local os="$1" arch="$2"
   echo "Installing npx (Node.js LTS)..."
@@ -344,6 +421,58 @@ install_aws() {
     rm -f "$pkgfile"
     return
   fi
+
+  # Windows: Extract from MSI installer
+  if [[ "$os" == "windows" || "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" ]]; then
+    local msi_url
+    msi_url="https://awscli.amazonaws.com/AWSCLIV2.msi"
+    
+    local tmpdir msifile
+    tmpdir="$(mktemp -d)"
+    msifile="${tmpdir}/AWSCLIV2.msi"
+    download_to "$msi_url" "$msifile"
+    
+    # Extract MSI contents using 7z, or download 7z portable if not available
+    if command -v 7z >/dev/null 2>&1; then
+      7z x "$msifile" -o"${tmpdir}/extracted" -y
+      find "${tmpdir}/extracted" -name "aws.exe" -exec cp {} "${PREFIX}/aws.exe" \;
+    else
+      # Download 7z portable for MSI extraction
+      echo "7z not found. Downloading 7z portable..."
+      local seven_zip_url="https://www.7-zip.org/a/7z2408-extra.7z"
+      local seven_zip_file="${tmpdir}/7z.7z"
+      
+      # Download using PowerShell since we might not have curl on Windows
+      if command -v curl >/dev/null 2>&1; then
+        download_to "$seven_zip_url" "$seven_zip_file"
+      else
+        powershell -Command "Invoke-WebRequest -Uri '$seven_zip_url' -OutFile '$seven_zip_file'"
+      fi
+      
+      # Extract 7z using PowerShell (Windows 10+ has built-in tar with 7z support)
+      if command -v tar >/dev/null 2>&1; then
+        tar -xf "$seven_zip_file" -C "$tmpdir"
+      else
+        powershell -Command "Expand-Archive -Path '$seven_zip_file' -DestinationPath '$tmpdir' -Force"
+      fi
+      
+      # Find and use 7z executable
+      local seven_z_exe
+      seven_z_exe="$(find "$tmpdir" -name "7z.exe" | head -n 1)"
+      if [[ -n "$seven_z_exe" ]]; then
+        "$seven_z_exe" x "$msifile" -o"${tmpdir}/extracted" -y
+        find "${tmpdir}/extracted" -name "aws.exe" -exec cp {} "${PREFIX}/aws.exe" \;
+      else
+        echo "Error: Failed to extract 7z portable. Cannot extract MSI."
+        rm -rf "$tmpdir"
+        exit 1
+      fi
+    fi
+    
+    rm -rf "$tmpdir"
+    echo "Installed: ${PREFIX}/aws.exe"
+    return
+  fi
 }
 
 
@@ -397,15 +526,17 @@ main() {
     install_gdrv_cli "$os" "$arch"
     install_slack "$os" "$arch"
     install_npx "$os" "$arch"
+    install_opencode "$os" "$arch"
   else
     for a in "${args[@]}"; do
       case "$a" in
-        gh)     install_gh "$os" "$arch" ;;
-        aws)    install_aws "$os" "$arch" ;;
-        jira)   install_jira "$os" "$arch" ;;
-        gdrv)   install_gdrv_cli "$os" "$arch" ;;
-        slack)  install_slack "$os" "$arch" ;;
-        npx)    install_npx "$os" "$arch" ;;
+        gh)       install_gh "$os" "$arch" ;;
+        aws)      install_aws "$os" "$arch" ;;
+        jira)     install_jira "$os" "$arch" ;;
+        gdrv)     install_gdrv_cli "$os" "$arch" ;;
+        slack)    install_slack "$os" "$arch" ;;
+        npx)      install_npx "$os" "$arch" ;;
+        opencode) install_opencode "$os" "$arch" ;;
         *)
           echo "Unknown component: $a" >&2
           usage

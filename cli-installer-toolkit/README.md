@@ -14,6 +14,7 @@ A universal installer script for popular CLI tools. Installs to `~/.local/bin` b
 | **gdrv** | Google Drive CLI | [milcgroup/Google-Drive-cli](https://github.com/milcgroup/Google-Drive-cli) |
 | **slack** | Slack CLI | [slackapi/slack-cli](https://github.com/slackapi/slack-cli) |
 | **npx** | Node.js (npm + npx) | [nodejs/node](https://github.com/nodejs/node) |
+| **opencode** | AI coding agent | [anomalyco/opencode](https://github.com/anomalyco/opencode) |
 
 ## Quick Start
 
@@ -47,6 +48,7 @@ TOOLS:
   gdrv             Google Drive CLI
   slack            Slack CLI
   npx              Node.js (npm + npx)
+  opencode         OpenCode AI coding agent
 ```
 
 ### Examples
@@ -148,6 +150,22 @@ Contributions welcome! To add a new tool:
 ## License
 
 MIT
+
+## OpenCode
+
+[OpenCode](https://opencode.ai) is an open-source AI coding agent that helps you write code in your terminal. To install it using this toolkit:
+
+```bash
+./install.sh opencode
+```
+
+Or install it directly:
+
+```bash
+curl -fsSL https://opencode.ai/install | bash
+```
+
+For more information, visit [opencode.ai](https://opencode.ai) or the [GitHub repository](https://github.com/anomalyco/opencode).
 
 ## Related Projects
 
